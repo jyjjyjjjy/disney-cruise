@@ -1,6 +1,11 @@
+@font-face{font-family:"Fredoka";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/Fredoka-400.ttf) format("truetype")}
+@font-face{font-family:"Fredoka";font-weight:600;font-style:normal;font-display:swap;src:url(fonts/Fredoka-600.ttf) format("truetype")}
+@font-face{font-family:"Fredoka";font-weight:700;font-style:normal;font-display:swap;src:url(fonts/Fredoka-700.ttf) format("truetype")}
 :root{--navy:#0B1F4B;--navy2:#1B3A7A;--gold:#F2C14E;--gold-d:#C9921A;--red:#C8102E;--cream:#FFF8E7;--sky:#DCE8FF;--ink:#22284a;--card:#fff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--cream);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;font-size:16px}
+html,body{margin:0;background:var(--cream);color:var(--ink);font-family:"Fredoka",system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;font-size:16px}
+button,input,select,textarea{font-family:inherit}
+h1,h2,h3{font-weight:700}
 #app{max-width:30rem;margin:0 auto;min-height:100vh;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 .hidden{display:none!important}
 .banner{position:relative;background:linear-gradient(160deg,var(--navy),var(--navy2) 70%,#3a5fb0);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 20px 56px;overflow:hidden}
