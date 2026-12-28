@@ -1,4 +1,4 @@
-var CACHE = 'disney-cruise-v3';
+var CACHE = 'disney-cruise-v4';
 var FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'banner.jpg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'fonts/Fredoka-400.ttf', 'fonts/Fredoka-600.ttf', 'fonts/Fredoka-700.ttf'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {

@@ -54,13 +54,26 @@
         ['Gadgets', 'Power bank + adapter / power strip (no surge protector)', 0], ['Gadgets', 'Download movies, maps and playlists (no Wi-Fi)', 1], ['Gadgets', 'Offline copy of this app: open it once with signal', 1],
         ['Family', 'Grandparents’ medication & walking aids', 1], ['Family', 'Kids’ snacks, toys, costumes', 0], ['Family', 'Lanyards / key-card holders', 0]
       ].map(function (p) { return { id: uid(), group: p[0], name: p[1], done: false, imp: !!p[2] }; }),
-      shop: []
+      shop: [],
+      spots: defaultSpots(),
+      maps: []
     };
   }
+  function defaultSpots() {
+    return [
+      ['🛏️', 'Our staterooms', 'Deck / room numbers: TBC'],
+      ['🦺', 'Muster station', 'Printed on the back of the stateroom door: TBC'],
+      ['📍', 'Family meeting spot', 'e.g. atrium / pool deck: TBC'],
+      ['🍽️', 'Dining room & seating', 'Check the dining card: TBC'],
+      ['🩺', 'Medical centre', 'Deck: TBC']
+    ].map(function (p) { return { id: uid(), icon: p[0], label: p[1], value: p[2] }; });
+  }
+  function fixState() { if (!S.spots) S.spots = defaultSpots(); if (!S.maps) S.maps = []; }
 
   var S;
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
   if (!S || !S.items) S = defaults();
+  fixState();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
 
   var ui = { tab: 'home', day: DAYS[0], funFilter: 'all', money: 'spent', prep: 'pack', shopHide: false };
@@ -189,11 +202,120 @@
     return h;
   }
 
-  var TABS = [['home', '🏠', 'Home', vHome], ['plan', '🗓️', 'Itinerary', vPlan], ['fun', '🎭', 'Dining & Fun', vFun], ['money', '💵', 'Expenses', vMoney], ['prep', '🧳', 'Prep', vPrep]];
+  /* ---------- map tab: key spots + offline deck plans (images in IndexedDB) ---------- */
+  var DB = null;
+  function idb() {
+    if (DB) return DB;
+    DB = new Promise(function (res, rej) {
+      var r = indexedDB.open('disney-cruise-db', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('maps'); };
+      r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+    });
+    return DB;
+  }
+  function idbOp(mode, fn) {
+    return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction('maps', mode), rq = fn(tx.objectStore('maps')); tx.oncomplete = function () { res(rq && rq.result); }; tx.onerror = function () { rej(tx.error); }; }); });
+  }
+  function vMap() {
+    var h = '<h2>🗺️ Deck plans</h2><div class="card muted">Save the deck plans from the Disney Cruise Line app or website (screenshot or download), then add them here. They are stored on this phone and work with no Wi-Fi. Pinch to zoom.</div>';
+    h += S.maps.length ? '<div class="mapgrid">' + S.maps.map(function (m) {
+      return '<div class="mapcard" data-a="openmap" data-id="' + m.id + '"><div class="thumb" data-thumb="' + m.id + '">⏳</div><div class="cap">' + esc(m.title) + '</div></div>';
+    }).join('') + '</div>' : '<div class="empty">No deck plans yet.</div>';
+    h += '<button class="btn gold" data-a="addmap" style="margin:6px 0 4px">+ Add deck plan image</button>';
+    h += '<h2>📍 Key spots</h2>' + S.spots.map(function (p) {
+      return '<div class="card item"><div class="ico">' + esc(p.icon || '📍') + '</div><div class="body"><div class="n">' + esc(p.label) + '</div><div class="m">' + esc(p.value) + '</div></div><button class="ib" data-a="editspot" data-id="' + p.id + '">✏️</button></div>';
+    }).join('');
+    h += '<button class="btn ghost" data-a="addspot" style="margin:4px 0 4px">+ Add a spot</button>';
+    h += '<h2>🚢 Voyage route</h2><div class="card">' + DAYS.map(function (d, i) {
+      var di = S.days[d] || {}; return '<div class="row sp" style="padding:5px 0' + (i ? ';border-top:1px dashed rgba(11,31,75,.15)' : '') + '"><span><b>Day ' + (i + 1) + '</b> · ' + dlabel(d) + '</span><span class="muted">' + esc(di.label) + '</span></div>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function hydrateThumbs() {
+    S.maps.forEach(function (m) {
+      var el = document.querySelector('[data-thumb="' + m.id + '"]'); if (!el) return;
+      idbOp('readonly', function (st) { return st.get(m.id); }).then(function (blob) {
+        if (!blob) { el.textContent = '⚠️ image missing (re-add it)'; return; }
+        var u = URL.createObjectURL(blob); el.textContent = ''; el.style.backgroundImage = 'url(' + u + ')';
+      }, function () { el.textContent = '⚠️'; });
+    });
+  }
+  function shrink(file, cb) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var s = Math.min(1, 2200 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(function (b) { URL.revokeObjectURL(url); cb(b); }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function () { alert('Could not read that image.'); };
+    img.src = url;
+  }
+  function addMap() {
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = function () {
+      if (!inp.files[0]) return;
+      shrink(inp.files[0], function (blob) {
+        var id = uid();
+        form('Name this deck plan', [{ k: 'title', l: 'Title', req: 1, ph: 'e.g. Deck 11 · Pool deck' }], { title: '' }, function (o) {
+          S.maps.push({ id: id, title: o.title });
+          idbOp('readwrite', function (st) { return st.put(blob, id); }).then(render, function () { alert('Could not save the image on this phone.'); });
+        });
+      });
+    };
+    inp.click();
+  }
+  function openViewer(id) {
+    var m = find(S.maps, id); if (!m) return;
+    idbOp('readonly', function (st) { return st.get(id); }).then(function (blob) {
+      if (!blob) { alert('Image missing. Please add it again.'); return; }
+      var url = URL.createObjectURL(blob), v = document.createElement('div'); v.id = 'viewer';
+      v.innerHTML = '<div class="vbar"><b>' + esc(m.title) + '</b><span><button data-v="reset">⤢</button><button data-v="del">🗑️</button><button data-v="x">✕</button></span></div><div class="vstage"><img alt="' + esc(m.title) + '" draggable="false"></div>';
+      document.body.appendChild(v);
+      var stage = v.querySelector('.vstage'), img = v.querySelector('img'), X = 0, Y = 0, K = 1, base = 1, nw = 0, nh = 0;
+      function apply() { img.style.transform = 'translate(' + X + 'px,' + Y + 'px) scale(' + K + ')'; }
+      function fit() { var W = stage.clientWidth, H = stage.clientHeight; base = Math.min(W / nw, H / nh); K = base; X = (W - nw * K) / 2; Y = (H - nh * K) / 2; apply(); }
+      img.onload = function () { nw = img.naturalWidth; nh = img.naturalHeight; img.style.width = nw + 'px'; img.style.height = nh + 'px'; fit(); };
+      img.src = url;
+      function zoomAt(cx, cy, nk) { nk = Math.max(base, Math.min(base * 8, nk)); X = cx - (cx - X) * nk / K; Y = cy - (cy - Y) * nk / K; K = nk; apply(); }
+      var g = null;
+      function pts(e) { var r = stage.getBoundingClientRect(), t = e.touches, a = t[0], b = t[1]; return b ? { x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) } : { x: a.clientX - r.left, y: a.clientY - r.top, d: 0 }; }
+      function begin(e) { if (!e.touches.length) { g = null; return; } var p = pts(e); g = { x: p.x, y: p.y, d: p.d, X: X, Y: Y, K: K }; }
+      stage.addEventListener('touchstart', function (e) { e.preventDefault(); begin(e); }, { passive: false });
+      stage.addEventListener('touchend', function (e) { begin(e); }, { passive: false });
+      stage.addEventListener('touchmove', function (e) {
+        e.preventDefault(); if (!g) return; var p = pts(e), nk = g.d && p.d ? g.K * p.d / g.d : g.K; nk = Math.max(base, Math.min(base * 8, nk));
+        X = p.x - (g.x - g.X) * nk / g.K; Y = p.y - (g.y - g.Y) * nk / g.K; K = nk; apply();
+      }, { passive: false });
+      stage.addEventListener('wheel', function (e) { e.preventDefault(); var r = stage.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, K * (e.deltaY < 0 ? 1.2 : 1 / 1.2)); }, { passive: false });
+      var md = null;
+      stage.addEventListener('mousedown', function (e) { md = { x: e.clientX, y: e.clientY, X: X, Y: Y }; });
+      window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+      function mm(e) { if (md) { X = md.X + e.clientX - md.x; Y = md.Y + e.clientY - md.y; apply(); } }
+      function mu() { md = null; }
+      stage.addEventListener('dblclick', function (e) { var r = stage.getBoundingClientRect(); if (K > base * 1.2) fit(); else zoomAt(e.clientX - r.left, e.clientY - r.top, base * 3); });
+      var lastTap = 0; stage.addEventListener('touchend', function (e) { if (e.touches.length || e.changedTouches.length > 1) return; var n = Date.now(); if (n - lastTap < 300) { var t = e.changedTouches[0], r = stage.getBoundingClientRect(); if (K > base * 1.2) fit(); else zoomAt(t.clientX - r.left, t.clientY - r.top, base * 3); } lastTap = n; });
+      window.addEventListener('resize', fit);
+      function close() { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); window.removeEventListener('resize', fit); URL.revokeObjectURL(url); v.remove(); }
+      v.querySelector('.vbar').addEventListener('click', function (e) {
+        var a = e.target.getAttribute('data-v');
+        if (a === 'x') close(); else if (a === 'reset') fit();
+        else if (a === 'del') { if (confirm('Delete "' + m.title + '" from this phone?')) { S.maps = S.maps.filter(function (x) { return x !== m; }); idbOp('readwrite', function (st) { return st.delete(id); }); save(); close(); render(); } }
+      });
+    });
+  }
+
+  var TABS = [['home', '🏠', 'Home', vHome], ['plan', '🗓️', 'Plan', vPlan], ['fun', '🎭', 'Fun', vFun], ['map', '🗺️', 'Map', vMap], ['money', '💵', 'Spend', vMoney], ['prep', '🧳', 'Prep', vPrep]];
   function render() {
     var t = TABS.filter(function (x) { return x[0] === ui.tab; })[0];
     $('view').innerHTML = t[3]();
     $('nav').innerHTML = TABS.map(function (x) { return '<button data-a="tab" data-t="' + x[0] + '" class="' + (x[0] === ui.tab ? 'on' : '') + '"><span>' + x[1] + '</span>' + x[2] + '</button>'; }).join('');
+    if (ui.tab === 'map') hydrateThumbs();
+  }
+  function spotForm(x) {
+    var isNew = !x; x = x || { icon: '📍', label: '', value: '' };
+    form(isNew ? 'Add a key spot' : 'Edit spot', [{ k: 'label', l: 'What', req: 1, ph: 'e.g. Mum & Auntie rooms' }, { k: 'icon', l: 'Emoji icon', ph: '📍' }, { k: 'value', l: 'Where / details', t: 'area' }],
+      x, function (o) { if (isNew) S.spots.push(Object.assign({ id: uid() }, o)); else Object.assign(x, o); }, isNew ? null : function () { S.spots = S.spots.filter(function (i) { return i !== x; }); });
   }
 
   /* ---------- modal form ---------- */
@@ -282,6 +404,10 @@
       case 'addexp': expForm(null); return;
       case 'editexp': expForm(find(S.exps, id)); return;
       case 'budget': form('Budget (SGD)', [{ k: 'b', l: 'Total budget', t: 'number' }], { b: S.budget }, function (o) { S.budget = o.b; }); return;
+      case 'addmap': addMap(); return;
+      case 'openmap': openViewer(id); return;
+      case 'addspot': spotForm(null); return;
+      case 'editspot': spotForm(find(S.spots, id)); return;
       case 'addpack': packForm(null); return;
       case 'editpack': packForm(find(S.packs, id)); return;
       case 'tickpack': var p = find(S.packs, id); p.done = !p.done; save(); break;
@@ -308,7 +434,7 @@
   function doImport() {
     var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/json,.json';
     inp.onchange = function () {
-      var r = new FileReader(); r.onload = function () { try { var d = JSON.parse(r.result); if (!d.items) throw 0; S = d; save(); render(); } catch (e) { alert('That file is not a valid backup.'); } }; r.readAsText(inp.files[0]);
+      var r = new FileReader(); r.onload = function () { try { var d = JSON.parse(r.result); if (!d.items) throw 0; S = d; fixState(); save(); render(); } catch (e) { alert('That file is not a valid backup.'); } }; r.readAsText(inp.files[0]);
     }; inp.click();
   }
 
